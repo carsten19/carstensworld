@@ -1,0 +1,112 @@
+external_components:
+  - source: github://carsten19/esphome-bthome@v0.4.1-nrf52
+    components: [nrf52_low_power]
+
+nrf52_low_power:
+  disable_usb_uart: true
+
+esphome:
+  name: smalom-kerze-zb
+  friendly_name: SMÅLOM Kerze Zigbee
+  on_boot:
+    - priority: -100
+      then:
+        - lambda: 'App.set_loop_interval(1000);'
+
+nrf52:
+  board: xiao_ble
+  dcdc: true
+
+# Zigbee statt Thread: Einbindung über ZHA oder Zigbee2MQTT (>= 2.8.0).
+# Nach jeder Änderung dieser Datei das Gerät neu anlernen.
+zigbee:
+  sleepy: true
+  power_source: BATTERY
+
+output:
+  - platform: zephyr_pwm
+    id: out_led
+    pin: P0.03        # D1 -> 2,2 kOhm -> Basis BC547B
+    frequency: 5kHz
+    max_power: 70%    # HIGH = an, daher nicht invertiert
+
+light:
+  - platform: monochromatic
+    id: kerze
+    internal: true   # Light-Entities gibt es über Zigbee nicht
+    output: out_led
+    default_transition_length: 0s
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      # Flackern braucht schnelle Loop, aus bleibt es beim stromsparenden 1-s-Takt
+      - lambda: 'App.set_loop_interval(16);'
+      - light.control:
+          id: kerze
+          effect: "Kerze"
+    on_turn_off:
+      - lambda: 'App.set_loop_interval(1000);'
+    effects:
+      # Nachbildung des Originals (Videoanalyse): weiches Wabern 3–5 Hz,
+      # kurze Einbrüche, langsame Drift. Schreibt direkt auf den Ausgang,
+      # damit kein Zustand an HA gemeldet wird.
+      - lambda:
+          name: "Kerze"
+          update_interval: 30ms
+          lambda: |-
+            // Stellschrauben fürs Flackern:
+            const float TIEFE    = 0.40f;  // Schwankung um den Grundpegel (±)
+            const float DIP_RATE = 0.06f;  // Chance auf kurzen Einbruch je neuem Ziel
+            const float DIP_AUF  = 0.50f;  // Einbruch auf diesen Anteil
+            const float WEICH    = 0.2f;  // 0 = träge, 1 = sprunghaft
+            static float cur = 0.7f, tgt = 0.7f, base = 0.7f;
+            static int hold = 0;
+            base += (random_float() - 0.5f) * 0.02f;
+            base = clamp(base, 0.45f, 0.85f);
+            if (--hold <= 0) {
+              tgt = clamp(base + (random_float() - 0.5f) * 2.0f * TIEFE, 0.08f, 1.0f);
+              hold = 3 + random_uint32() % 6;
+              if (random_float() < DIP_RATE) cur *= DIP_AUF;
+            }
+            cur += (tgt - cur) * WEICH;
+            // quadratisch, damit die Schwankung fürs Auge sichtbar wird
+            id(out_led).set_level(cur * cur * id(kerze).current_values.get_brightness());
+
+sensor:
+  - platform: adc
+    pin: VDD
+    id: vdd
+    name: "Batteriespannung"
+    update_interval: 1h
+    accuracy_decimals: 2
+
+# Über Zigbee: an/aus als Switch, Helligkeit als Number
+switch:
+  - platform: template
+    name: "Kerze"
+    lambda: 'return id(kerze).current_values.is_on();'
+    turn_on_action:
+      - light.turn_on:
+          id: kerze
+          brightness: !lambda 'return id(helligkeit).state / 100.0f;'
+    turn_off_action:
+      - light.turn_off: kerze
+
+number:
+  - platform: template
+    id: helligkeit
+    name: "Helligkeit"
+    unit_of_measurement: "%"
+    min_value: 10
+    max_value: 100
+    step: 5
+    initial_value: 100
+    restore_value: true
+    optimistic: true
+    on_value:
+      - if:
+          condition:
+            light.is_on: kerze
+          then:
+            - light.turn_on:
+                id: kerze
+                brightness: !lambda 'return x / 100.0f;'

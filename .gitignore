@@ -5,6 +5,7 @@ secrets.*.yaml
 !ble-light-sensor-nrf52840/secrets.example.yaml
 !esp32-outdoor-sensor-akku/secrets.example.yaml
 !smartes-teelicht-nrf52840/secrets.example.yaml
+!ikea-smalom-kerze-nrf52840/secrets.example.yaml
 
 # Backup files
 *.backup

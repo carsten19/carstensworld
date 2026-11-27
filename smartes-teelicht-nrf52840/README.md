@@ -7,8 +7,7 @@ fliegend verdrahtet, eine eigene Platine ist nicht nötig.
 
 ## Video
 
-Folgt mit der Veröffentlichung auf dem Kanal
-[Carsten's World](https://www.youtube.com/@carstensworld).
+[Smartes Adventslicht selbst bauen: Akku, ESPHome & Thread für Home Assistant](https://www.youtube.com/watch?v=N8XAjKxaSRA)
 Die Idee kam aus einem Kommentar unter
 [30 Jahre Akkulaufzeit? Dieser ESPHome-Sensor braucht nur 10 µA](https://youtu.be/a9gEFRlPrB0).
 

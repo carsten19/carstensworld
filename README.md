@@ -11,9 +11,16 @@ Home Assistant und ESPHome Konfigurationen für meine Smart Home Projekte aus de
 - **ESPHome:** 2026.8.1 getestet, 2026.10.1 kompiliert
 - **Beschreibung:** Batteriebetriebener Helligkeitssensor, der Luxwert, Akkuspannung und Akkustand per BTHome an Home Assistant sendet. Durch deaktiviertes USB/UART und weitere nRF52-Low-Power-Anpassungen wurden am fertigen Aufbau rund 10 µA Ruhestrom gemessen.
 
+### IKEA SMÅLOM smart machen (XIAO nRF52840)
+- **Hardware:** IKEA SMÅLOM LED-Kerze + Seeed Studio XIAO nRF52840 + BC547B + 2 Widerstände
+- **Video:** folgt
+- **Files:** [`ikea-smalom-kerze-nrf52840/`](ikea-smalom-kerze-nrf52840/)
+- **ESPHome:** 2026.10 kompiliert
+- **Beschreibung:** Batteriebetriebene IKEA-LED-Kerze als Thread-Licht in Home Assistant mit einstellbarem Flackern und Batteriespannung; zusätzlich Zigbee-Beispielkonfiguration. Gemessen 3,37 mA statt 15,1 mA im Original.
+
 ### Smartes Teelicht mit XIAO nRF52840
 - **Hardware:** Seeed Studio XIAO nRF52840 + RGB-LED + LiPo-Akku + magnetischer Pogo-Pin
-- **Video:** folgt
+- **Video:** https://youtu.be/N8XAjKxaSRA
 - **Files:** [`smartes-teelicht-nrf52840/`](smartes-teelicht-nrf52840/)
 - **ESPHome:** 2026.10.2 kompiliert
 - **Beschreibung:** Akkubetriebenes LED-Teelicht als Thread-Licht in Home Assistant mit Kerzen-Flackereffekt, Unterspannungsabschaltung und magnetischem Ladesockel. Inklusive druckfertigem Gehäuse (STL/STEP) und parametrischer CadQuery-Quelle.
