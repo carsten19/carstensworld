@@ -25,6 +25,7 @@ Grundlagen zu Chip, Software und Thread:
 - Seeed Studio XIAO nRF52840
 - NPN-Transistor BC547B
 - Widerstände 47 Ω (LED-Vorwiderstand) und 2,2 kΩ (Basiswiderstand)
+- optional: P-Kanal-MOSFET DMG2305UX (SOT-23) als Verpolschutz, siehe unten
 
 ## Verdrahtung
 
@@ -40,6 +41,42 @@ Pinbelegung des eigenen Exemplars mit dem Datenblatt vergleichen.
 
 > **Wichtig:** Batterie-Plus an **3V3**, nicht an die BAT-Pads.
 > Niemals USB und Batterien gleichzeitig anschließen.
+
+### Verpolschutz (optional)
+
+In der Grundschaltung liegen die Batterien direkt an 3V3. Sind **beide**
+Zellen verkehrt herum eingelegt, bekommt der XIAO rund −3 V ab und ist
+vermutlich hinüber. Eine einzelne verdrehte Zelle ist harmlos, die Spannungen
+heben sich dann auf und die Kerze bleibt einfach aus.
+
+Eine Schottky-Diode in Reihe würde schützen, kostet aber 0,2–0,3 V. Bei
+2× AA (3,0 V frisch, gegen Ende um 2 V) ist das ein spürbarer Teil der
+Laufzeit. Besser ist ein P-Kanal-MOSFET in der Plusleitung, der im Betrieb
+voll durchschaltet:
+
+| MOSFET-Pin | Verbindung |
+|---|---|
+| **D** (Drain) | weißes Kabel (Batterie +) |
+| **S** (Source) | XIAO **3V3** und 47 Ω → LED + (statt bisher direkt Batterie +) |
+| **G** (Gate) | **GND** (schwarzes Kabel / Batterie −) |
+
+So funktioniert es: Beim Einlegen leitet zuerst die interne Body-Diode,
+danach liegt am Gate die volle negative Spannung und der MOSFET schaltet
+verlustarm durch. Bei verkehrter Polung sperren Kanal und Body-Diode.
+
+Warum der **DMG2305UX** (Diodes Inc.): Gate-Schwellspannung höchstens
+−0,9 V und ein garantierter Durchlasswiderstand von max. 200 mΩ schon bei
+−1,8 V Gate-Spannung. Er schaltet also auch bei fast leeren Batterien sicher
+durch, der Spannungsverlust liegt bei den wenigen mA der Kerze im
+Millivolt-Bereich. Gate-Source-Grenze ±8 V, Drain-Source −20 V – reichlich
+Reserve. Andere P-MOSFETs gehen auch, wenn ihr Datenblatt R<sub>DS(on)</sub>
+ausdrücklich bei −1,8 V (oder weniger) angibt; Typen, die nur bei −4,5 V
+spezifiziert sind, passen hier nicht.
+
+Der SOT-23 ist klein, lässt sich aber mit etwas Geduld fliegend verlöten.
+Die Batteriespannungsanzeige misst hinter dem MOSFET und ändert sich dadurch
+praktisch nicht. Die Schutzschaltung ist berechnet, aber noch nicht an der
+Kerze aufgebaut und gemessen.
 
 ## Installation
 
