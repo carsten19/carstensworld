@@ -53,11 +53,11 @@ light:
           name: "Kerze"
           update_interval: 30ms
           lambda: |-
-            // Stellschrauben fürs Flackern:
-            const float TIEFE    = 0.40f;  // Schwankung um den Grundpegel (±)
-            const float DIP_RATE = 0.06f;  // Chance auf kurzen Einbruch je neuem Ziel
-            const float DIP_AUF  = 0.50f;  // Einbruch auf diesen Anteil
-            const float WEICH    = 0.2f;  // 0 = träge, 1 = sprunghaft
+            // Stellschrauben fürs Flackern, einstellbar in HA (Prozentwerte):
+            const float TIEFE    = id(fl_staerke).state / 100.0f;          // Schwankung um den Grundpegel (±)
+            const float DIP_RATE = id(fl_windstoesse).state / 100.0f;      // Chance auf kurzen Einbruch je neuem Ziel
+            const float DIP_AUF  = 1.0f - id(fl_einbruch).state / 100.0f;  // Einbruch auf diesen Anteil
+            const float WEICH    = id(fl_unruhe).state / 100.0f;           // 0 = träge, 1 = sprunghaft
             static float cur = 0.7f, tgt = 0.7f, base = 0.7f;
             static int hold = 0;
             base += (random_float() - 0.5f) * 0.02f;
@@ -92,6 +92,55 @@ switch:
       - light.turn_off: kerze
 
 number:
+  # Flackern einstellen (Geräteseite in HA, Bereich „Konfiguration“)
+  - platform: template
+    id: fl_staerke
+    name: "Flackerstärke"
+    icon: mdi:candle
+    entity_category: config
+    unit_of_measurement: "%"
+    min_value: 0
+    max_value: 60
+    step: 1
+    initial_value: 40
+    restore_value: true
+    optimistic: true
+  - platform: template
+    id: fl_windstoesse
+    name: "Windstöße"
+    icon: mdi:weather-windy
+    entity_category: config
+    unit_of_measurement: "%"
+    min_value: 0
+    max_value: 30
+    step: 1
+    initial_value: 6
+    restore_value: true
+    optimistic: true
+  - platform: template
+    id: fl_einbruch
+    name: "Tiefe der Einbrüche"
+    icon: mdi:arrow-collapse-down
+    entity_category: config
+    unit_of_measurement: "%"
+    min_value: 0
+    max_value: 90
+    step: 5
+    initial_value: 50
+    restore_value: true
+    optimistic: true
+  - platform: template
+    id: fl_unruhe
+    name: "Unruhe"
+    icon: mdi:sine-wave
+    entity_category: config
+    unit_of_measurement: "%"
+    min_value: 5
+    max_value: 100
+    step: 1
+    initial_value: 20
+    restore_value: true
+    optimistic: true
   - platform: template
     id: helligkeit
     name: "Helligkeit"

@@ -1,0 +1,130 @@
+# Home-Assistant-Package: Akku-Füllstand der SMÅLOM-Kerze schätzen
+#
+# Für Akkus mit konstanter Ausgangsspannung (z. B. 1,5-V-Lithium-Zellen mit
+# USB-C), bei denen die Batteriespannung nichts über den Füllstand aussagt.
+# HA zählt aus Licht an/aus und Helligkeit die verbrauchten mAh mit.
+# Ergebnis ist eine Schätzung (etwa ±20 %), keine Messung.
+#
+# Einbinden: in configuration.yaml
+#   homeassistant:
+#     packages: !include_dir_named packages
+# und diese Datei nach config/packages/ kopieren. Danach HA neu starten.
+#
+# Anpassen: Heißt das Licht anders als light.smalom_kerze_kerze, alle
+# Vorkommen unten ersetzen (bei mehreren Kerzen die Datei je Kerze kopieren
+# und die IDs der Helfer und Sensoren eindeutig umbenennen).
+
+input_number:
+  smalom_kerze_akku_kapazitaet:
+    name: "SMÅLOM Kerze Akkukapazität"
+    icon: mdi:battery-high
+    unit_of_measurement: mAh
+    min: 100
+    max: 10000
+    step: 10
+    initial: 2000
+    mode: box
+  # interner Zählerstand beim letzten Batteriewechsel
+  smalom_kerze_akku_start:
+    name: "SMÅLOM Kerze Zählerstand bei Wechsel"
+    icon: mdi:counter
+    unit_of_measurement: mAh
+    min: 0
+    max: 1000000
+    step: 0.01
+    mode: box
+
+input_button:
+  smalom_kerze_batterien_gewechselt:
+    name: "SMÅLOM Kerze Batterien gewechselt"
+    icon: mdi:battery-sync
+
+template:
+  - sensor:
+      # Aktueller Strom aus Zustand und Helligkeit.
+      # Gemessen (PPK2, 3,0 V): 3,37 mA an bei 70 % Helligkeit, 29 µA Standby.
+      - name: "SMÅLOM Kerze Strom geschätzt"
+        unique_id: smalom_kerze_strom_geschaetzt
+        unit_of_measurement: mA
+        device_class: current
+        state_class: measurement
+        state: >
+          {% set standby = 0.029 %}
+          {% set an_ma = 3.37 %}
+          {% set bei_hell = 0.70 %}
+          {% if is_state('light.smalom_kerze_kerze', 'on') %}
+            {% set b = (state_attr('light.smalom_kerze_kerze', 'brightness') | float(255)) / 255 %}
+            {{ (standby + (an_ma - standby) * b / bei_hell) | round(3) }}
+          {% elif is_state('light.smalom_kerze_kerze', 'off') %}
+            {{ standby }}
+          {% else %}
+            0
+          {% endif %}
+
+      - name: "SMÅLOM Kerze Akku verbraucht"
+        unique_id: smalom_kerze_akku_verbraucht
+        unit_of_measurement: mAh
+        icon: mdi:battery-minus
+        state: >
+          {% set z = states('sensor.smalom_kerze_strom_mah_gesamt') | float(0) %}
+          {{ [z - states('input_number.smalom_kerze_akku_start') | float(0), 0] | max | round(1) }}
+
+      - name: "SMÅLOM Kerze Akku"
+        unique_id: smalom_kerze_akku_geschaetzt
+        unit_of_measurement: "%"
+        device_class: battery
+        state_class: measurement
+        state: >
+          {% set kap = states('input_number.smalom_kerze_akku_kapazitaet') | float(2000) %}
+          {% set verbr = states('sensor.smalom_kerze_akku_verbraucht') | float(0) %}
+          {{ [[100 - verbr / kap * 100, 0] | max, 100] | min | round(0) }}
+
+sensor:
+  # Fortlaufender Zähler (wird nie zurückgesetzt, Wechsel über Startwert)
+  - platform: integration
+    name: "SMÅLOM Kerze Strom mAh gesamt"
+    unique_id: smalom_kerze_strom_mah_gesamt
+    source: sensor.smalom_kerze_strom_geschatzt
+    method: left
+    unit_time: h
+    round: 3
+    max_sub_interval:
+      minutes: 5
+
+automation:
+  - id: smalom_kerze_batterien_gewechselt
+    alias: "SMÅLOM Kerze: Batterien gewechselt"
+    triggers:
+      - trigger: state
+        entity_id: input_button.smalom_kerze_batterien_gewechselt
+    actions:
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.smalom_kerze_akku_start
+        data:
+          value: "{{ states('sensor.smalom_kerze_strom_mah_gesamt') | float(0) }}"
+
+  # Lernfunktion: Ist die Kerze im Betrieb 30 min lang weg, gilt der Akku
+  # als leer. Die bis dahin verbrauchten mAh werden zur neuen Kapazität.
+  # Schwelle 50 %, damit ein Thread-Aussetzer am Anfang nichts verstellt.
+  - id: smalom_kerze_kapazitaet_lernen
+    alias: "SMÅLOM Kerze: Akkukapazität lernen"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: light.smalom_kerze_kerze
+        from: "on"
+        to: "unavailable"
+        for:
+          minutes: 30
+    conditions:
+      - condition: template
+        value_template: >
+          {{ states('sensor.smalom_kerze_akku_verbraucht') | float(0)
+             >= 0.5 * states('input_number.smalom_kerze_akku_kapazitaet') | float(2000) }}
+    actions:
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.smalom_kerze_akku_kapazitaet
+        data:
+          value: "{{ (states('sensor.smalom_kerze_akku_verbraucht') | float(0) / 10) | round(0) * 10 }}"
