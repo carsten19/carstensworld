@@ -4,6 +4,12 @@ Home Assistant und ESPHome Konfigurationen für meine Smart Home Projekte aus de
 
 ## 📁 Projekte
 
+### Lokale Spracherkennung: getunter Wyoming-Server für den Mac
+- **Hardware:** Mac mit Apple Silicon + Home Assistant (z. B. mit Voice PE)
+- **Video:** folgt
+- **Files:** [`wyoming-mlx-qwen-stt/`](wyoming-mlx-qwen-stt/)
+- **Beschreibung:** Wyoming-STT-Server, der Qwen3-ASR 1.7B über Apples MLX auf dem Grafikchip ausführt. Im Test 82 % richtig erkannte Sprachbefehle bei 0,15 s Wartezeit (Standard-Wyoming-Server: 61 %, 0,39 s). Mit Autostart per launchd.
+
 ### BLE-Helligkeitssensor mit XIAO nRF52840
 - **Hardware:** Seeed Studio XIAO nRF52840 + OPT3001
 - **Video:** https://youtu.be/a9gEFRlPrB0

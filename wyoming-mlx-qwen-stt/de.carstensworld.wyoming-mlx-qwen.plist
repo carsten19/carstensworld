@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>de.carstensworld.wyoming-mlx-qwen</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/DEINNAME/wyomlx/bin/python</string>
+    <string>/Users/DEINNAME/wyomlx/wyoming_mlx_qwen.py</string>
+    <string>--uri</string><string>tcp://0.0.0.0:10300</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardOutPath</key><string>/tmp/wyoming-mlx-qwen.log</string>
+  <key>StandardErrorPath</key><string>/tmp/wyoming-mlx-qwen.log</string>
+</dict>
+</plist>
