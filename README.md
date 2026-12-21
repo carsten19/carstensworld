@@ -46,7 +46,7 @@ Home Assistant und ESPHome Konfigurationen für meine Smart Home Projekte aus de
 
 ### Küchen-Dashboard (Waveshare 7")
 - **Hardware:** Waveshare ESP32-S3-Touch-LCD-7 (800 × 480)
-- **Video:** https://youtu.be/0Ee2ARnkhgE
+- **Video:** https://youtu.be/gGdNKDPcNl8 (Voice-PE-Timer), https://youtu.be/0Ee2ARnkhgE (Müll-Kachel)
 - **Files:** [`kuechen-dashboard/`](kuechen-dashboard/)
 - **ESPHome:** 2026.12.1 validiert, Home Assistant ab 2026.12
 - **Beschreibung:** LVGL-Küchen-Dashboard mit Uhr, Temperaturen, Sonnenzeiten, Kalender bzw. laufender Musik, bis zu zwei Voice-PE-Timern (über die Timer-Liste aus Home Assistant 2026.12, inkl. HA-Package und Timer-Liste-Karte) und Müll-Abholtermin. Alle Entitäten und der Standort werden über Substitutions angepasst; die YAML lässt sich direkt in ESPHome importieren.
