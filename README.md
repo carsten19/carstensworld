@@ -41,14 +41,15 @@ Home Assistant und ESPHome Konfigurationen für meine Smart Home Projekte aus de
 - **Hardware:** Home Assistant Voice Preview Edition + Waveshare ESP32-S3 7" LCD Development Board
 - **Video:** https://www.youtube.com/watch?v=UrlC64jcwt4
 - **Files:** `dashboard-timer/`
+- **Hinweis:** Ab Home Assistant 2026.12 nicht mehr nötig, siehe `kuechen-dashboard/` (Timer-Liste statt angepasster Voice-PE-Firmware).
 - **Beschreibung:** ESPHome-Konfiguration für die HA Voice PE (Timer-Sensor-Export via Lambda) und das Waveshare 7"-Dashboard (LVGL Timer-Widget mit Fortschrittsbalken).
 
 ### Küchen-Dashboard (Waveshare 7")
 - **Hardware:** Waveshare ESP32-S3-Touch-LCD-7 (800 × 480)
 - **Video:** https://youtu.be/0Ee2ARnkhgE
 - **Files:** [`kuechen-dashboard/`](kuechen-dashboard/)
-- **ESPHome:** 2026.9 validiert
-- **Beschreibung:** LVGL-Küchen-Dashboard mit Uhr, Temperaturen, Sonnenzeiten, Kalender bzw. laufender Musik, Voice-PE-Timer und Müll-Abholtermin. Alle Entitäten und der Standort werden über Substitutions angepasst; die YAML lässt sich direkt in ESPHome importieren.
+- **ESPHome:** 2026.12.1 validiert, Home Assistant ab 2026.12
+- **Beschreibung:** LVGL-Küchen-Dashboard mit Uhr, Temperaturen, Sonnenzeiten, Kalender bzw. laufender Musik, bis zu zwei Voice-PE-Timern (über die Timer-Liste aus Home Assistant 2026.12, inkl. HA-Package und Timer-Liste-Karte) und Müll-Abholtermin. Alle Entitäten und der Standort werden über Substitutions angepasst; die YAML lässt sich direkt in ESPHome importieren.
 
 ### E-Ink Display (Xiao 7.5")
 - **Hardware:** Seeed Studio Xiao ESP32 + 7.5" E-Paper Display

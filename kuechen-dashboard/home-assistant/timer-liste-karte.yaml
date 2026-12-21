@@ -1,0 +1,7 @@
+# Timer-Liste-Karte (eingebaut ab Home Assistant 2026.12, kein HACS nötig)
+# Dashboard bearbeiten → Karte hinzufügen → „Manuell“ → diesen Inhalt einfügen.
+# hide_create: true blendet „Timer hinzufügen“ aus (z. B. für ein Wand-Tablet).
+type: timer-list
+entity: timer_list.kueche_voice_pe_timer
+title: Küche
+hide_create: true

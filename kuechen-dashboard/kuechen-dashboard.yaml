@@ -16,7 +16,7 @@ substitutions:
   # Home-Assistant-Entitäten
   entity_temp_indoor: sensor.wohnzimmer_temperatur        # Innentemperatur
   entity_temp_outdoor: sensor.aussentemperatur            # Außentemperatur
-  entity_timer: sensor.home_assistant_voice_next_timer    # Timer-Sensor der Voice PE (siehe README)
+  entity_timer_json: input_text.kuechen_timer_json        # JSON-Spiegel der Voice-PE-Timer-Liste (siehe README, ab HA 2026.12)
   entity_media_player: media_player.kueche                # Lautsprecher in der Küche
   entity_calendar: sensor.dashboard_calendar_events       # Template-Sensor mit Attribut next_event (siehe README)
   entity_date: sensor.datum                               # Template-Sensor mit dem Datum als Text (siehe README)
@@ -93,8 +93,39 @@ i2c:
 ch422g:
   - id: ch422g_hub
 
+json:
+
 globals:
-  - id: timer_original_secs
+  # Timer-Anzeige: Box 1 = unten (läuft zuerst ab), Box 2 = oben
+  - id: timer_json_box1_id
+    type: std::string
+    restore_value: no
+    initial_value: '""'
+  - id: timer_json_box1_rem
+    type: int
+    restore_value: no
+    initial_value: "0"
+  - id: timer_json_box1_pct
+    type: int
+    restore_value: no
+    initial_value: "0"
+  - id: timer_json_box1_total
+    type: int
+    restore_value: no
+    initial_value: "0"
+  - id: timer_json_box2_id
+    type: std::string
+    restore_value: no
+    initial_value: '""'
+  - id: timer_json_box2_rem
+    type: int
+    restore_value: no
+    initial_value: "0"
+  - id: timer_json_box2_pct
+    type: int
+    restore_value: no
+    initial_value: "0"
+  - id: timer_json_box2_total
     type: int
     restore_value: no
     initial_value: "0"
@@ -394,58 +425,14 @@ sensor:
               int n = snprintf(buf, sizeof(buf), "%.1f°C", x);
               for (int i = 0; i < n; i++) if (buf[i] == '.') buf[i] = ',';
               return std::string(buf);
-  - platform: homeassistant
-    entity_id: ${entity_timer}
-    id: timer
-    on_value:
-      then:
-        - if:
-            condition:
-              - not: lvgl.is_paused
-              - lambda:  |-
-                  if (((int) id(timer_original_secs)) == 0 && id(timer).state > 0) {
-                    id(timer_original_secs) = (int) id(timer).state;
-                  }
-                  return (id(timer).state > 0);
-            then:
-              - lvgl.widget.show: obj_timer
-              - lvgl.label.update:
-                  id: lbl_timer
-                  text: !lambda |-
-                    const float timer_state = id(timer).state;
-                    const uint32_t total_seconds = timer_state > 0.0f ? static_cast<uint32_t>(timer_state) : 0U;
-                    const uint32_t remain_m = (total_seconds / 60U) % 60U;
-                    const uint32_t remain_s = total_seconds % 60U;
-                    static char date_buf[6];
-                    date_buf[0] = '0' + (remain_m / 10U);
-                    date_buf[1] = '0' + (remain_m % 10U);
-                    date_buf[2] = ':';
-                    date_buf[3] = '0' + (remain_s / 10U);
-                    date_buf[4] = '0' + (remain_s % 10U);
-                    date_buf[5] = '\0';
-                    return std::string(date_buf);
-              - lvgl.bar.update:
-                  id: bar_timer
-                  value: !lambda |-
-                    int percentage = id(timer).state / id(timer_original_secs) * 100;
-                    return percentage;
-            else:
-              - if:
-                  condition:
-                    - not: lvgl.is_paused
-                  then:
-                    - lvgl.label.update:
-                        id: lbl_timer
-                        text: " "
-                    - lvgl.widget.hide: obj_timer
-                    - lambda: |-
-                        id(timer_original_secs) = 0;
-                        ESP_LOGI("Timer", "Timer stopped");
   - platform: sun
     id: sun_elevation
     type: elevation
 
 text_sensor:
+  - platform: homeassistant
+    id: timer_json_raw
+    entity_id: ${entity_timer_json}
   - platform: sun
     id: sun_next_sunrise
     type: sunrise
@@ -548,6 +535,158 @@ text_sensor:
       then:
         - script.execute: update_trash
 
+interval:
+  - interval: 1s
+    then:
+      # Timer-Anzeige aus dem JSON-Spiegel (Substitution entity_timer_json):
+      # aktive Timer einsammeln, nach Endzeit sortieren; fruehestes endet -> unten (obj_timer),
+      # zweites -> oben (obj_timer2). Laeuft nur ein Timer, steht er unten. Namen werden ignoriert.
+      - lambda: |-
+          const int64_t now_epoch = (int64_t) id(sntp_time).now().timestamp;
+          if (now_epoch < 1700000000) return;  // SNTP noch nicht synchron
+          int64_t best1_es = 0, best2_es = 0;
+          std::string best1_id, best2_id;
+          const std::string &raw = id(timer_json_raw).state;
+          if (!raw.empty() && raw[0] == '{') {
+          json::parse_json(raw, [&](JsonObject root) -> bool {
+            JsonArray timers = root["timers"];
+            if (timers.isNull()) return false;
+            for (JsonObject t : timers) {
+              const char* status = t["s"] | "";
+              if (strcmp(status, "active") != 0) continue;
+              std::string tid(t["i"] | "");
+              if (tid.empty()) continue;
+              int64_t es = 0;
+              if (t["es"].is<int64_t>()) es = t["es"].as<int64_t>();
+              else if (t["es"].is<int>()) es = (int64_t) t["es"].as<int>();
+              else if (t["es"].is<float>() || t["es"].is<double>()) es = (int64_t) t["es"].as<double>();
+              if (es <= now_epoch) continue;
+              if (best1_es == 0 || es < best1_es) {
+                best2_es = best1_es; best2_id = best1_id;
+                best1_es = es; best1_id = tid;
+              } else if (best2_es == 0 || es < best2_es) {
+                best2_es = es; best2_id = tid;
+              }
+            }
+            return true;
+          });
+          }  // leerer/ungueltiger Helfer -> keine Timer
+          // --- Box 1 (unten, bestehende Position) ---
+          std::string old_box1_id = id(timer_json_box1_id);
+          int old_box1_total = id(timer_json_box1_total);
+          if (best1_es > 0) {
+            std::string b1 = id(timer_json_box1_id);
+            if (b1 != best1_id) {
+              if (best1_id == id(timer_json_box2_id) && id(timer_json_box2_total) > 0) {
+                // oberer Timer rutscht nach unten: Startwert mitnehmen
+                id(timer_json_box1_total) = id(timer_json_box2_total);
+              } else {
+                id(timer_json_box1_total) = (int)(best1_es - now_epoch);
+              }
+              id(timer_json_box1_id) = best1_id;
+            }
+            int rem1 = (int)(best1_es - now_epoch);
+            if (rem1 < 0) rem1 = 0;
+            // Timer verlaengert: Startwert anheben
+            if (rem1 > id(timer_json_box1_total)) id(timer_json_box1_total) = rem1;
+            int total1 = id(timer_json_box1_total);
+            if (total1 <= 0) total1 = rem1 > 0 ? rem1 : 1;
+            int pct1 = rem1 * 100 / total1;
+            if (pct1 > 100) pct1 = 100;
+            if (pct1 < 0) pct1 = 0;
+            id(timer_json_box1_rem) = rem1;
+            id(timer_json_box1_pct) = pct1;
+          } else {
+            id(timer_json_box1_rem) = 0;
+            id(timer_json_box1_pct) = 0;
+            id(timer_json_box1_total) = 0;
+            id(timer_json_box1_id) = "";
+          }
+          // --- Box 2 (oben, neu) ---
+          if (best2_es > 0) {
+            std::string b2 = id(timer_json_box2_id);
+            if (b2 != best2_id) {
+              if (best2_id == old_box1_id && old_box1_total > 0) {
+                id(timer_json_box2_total) = old_box1_total;
+              } else {
+                id(timer_json_box2_total) = (int)(best2_es - now_epoch);
+              }
+              id(timer_json_box2_id) = best2_id;
+            }
+            int rem2 = (int)(best2_es - now_epoch);
+            if (rem2 < 0) rem2 = 0;
+            if (rem2 > id(timer_json_box2_total)) id(timer_json_box2_total) = rem2;
+            int total2 = id(timer_json_box2_total);
+            if (total2 <= 0) total2 = rem2 > 0 ? rem2 : 1;
+            int pct2 = rem2 * 100 / total2;
+            if (pct2 > 100) pct2 = 100;
+            if (pct2 < 0) pct2 = 0;
+            id(timer_json_box2_rem) = rem2;
+            id(timer_json_box2_pct) = pct2;
+          } else {
+            id(timer_json_box2_rem) = 0;
+            id(timer_json_box2_pct) = 0;
+            id(timer_json_box2_total) = 0;
+            id(timer_json_box2_id) = "";
+          }
+      - if:
+          condition:
+            - not: lvgl.is_paused
+          then:
+            - if:
+                condition:
+                  - lambda: 'return id(timer_json_box1_rem) > 0;'
+                then:
+                  - lvgl.widget.show: obj_timer
+                  - lvgl.label.update:
+                      id: lbl_timer
+                      text: !lambda |-
+                        const int rem = id(timer_json_box1_rem);
+                        const int m = (rem / 60) % 60;
+                        const int s = rem % 60;
+                        char buf[6];
+                        buf[0] = '0' + m / 10;
+                        buf[1] = '0' + m % 10;
+                        buf[2] = ':';
+                        buf[3] = '0' + s / 10;
+                        buf[4] = '0' + s % 10;
+                        buf[5] = '\0';
+                        return std::string(buf);
+                  - lvgl.bar.update:
+                      id: bar_timer
+                      value: !lambda 'return id(timer_json_box1_pct);'
+                else:
+                  - lvgl.label.update:
+                      id: lbl_timer
+                      text: " "
+                  - lvgl.widget.hide: obj_timer
+            - if:
+                condition:
+                  - lambda: 'return id(timer_json_box2_rem) > 0;'
+                then:
+                  - lvgl.widget.show: obj_timer2
+                  - lvgl.label.update:
+                      id: lbl_timer2
+                      text: !lambda |-
+                        const int rem = id(timer_json_box2_rem);
+                        const int m = (rem / 60) % 60;
+                        const int s = rem % 60;
+                        char buf[6];
+                        buf[0] = '0' + m / 10;
+                        buf[1] = '0' + m % 10;
+                        buf[2] = ':';
+                        buf[3] = '0' + s / 10;
+                        buf[4] = '0' + s % 10;
+                        buf[5] = '\0';
+                        return std::string(buf);
+                  - lvgl.bar.update:
+                      id: bar_timer2
+                      value: !lambda 'return id(timer_json_box2_pct);'
+                else:
+                  - lvgl.label.update:
+                      id: lbl_timer2
+                      text: " "
+                  - lvgl.widget.hide: obj_timer2
 
 sun:
   latitude: ${latitude}
@@ -1004,6 +1143,43 @@ lvgl:
                   y: 115
                   width: 240
                   id: bar_timer
+                  value: 100
+                  min_value: 0
+                  max_value: 100
+                  indicator:
+                    bg_color: 0xd47a19
+        - obj:
+            x: 255
+            y: 185
+            align: TOP_MID
+            border_color: 0xFFFFFF
+            border_width: 3
+            border_opa: 30%
+            bg_color: 0x16417d
+            radius: 20
+            width: 270
+            height: 140
+            pad_all: 0
+            id: obj_timer2
+            hidden: true
+            scrollbar_mode: "off"
+            widgets:
+              - label:
+                  id: lbl_timer2
+                  x: 0
+                  y: 0
+                  align: CENTER
+                  width: SIZE_CONTENT
+                  height: SIZE_CONTENT
+                  text_font: font_timer
+                  text_color: 0xFFFFFF
+                  text_align: RIGHT
+                  text: " "
+              - bar:
+                  x: 10
+                  y: 115
+                  width: 240
+                  id: bar_timer2
                   value: 100
                   min_value: 0
                   max_value: 100

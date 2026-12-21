@@ -1,0 +1,122 @@
+# Küchen-Timer: Voice-PE-Timer-Liste → JSON-Spiegel für das ESPHome-Dashboard
+# Carsten's World – https://www.youtube.com/@carstensworld
+#
+# Voraussetzung: Home Assistant 2026.12 oder neuer (Timer-Liste der Voice PE).
+# Einbinden als Package (configuration.yaml):
+#   homeassistant:
+#     packages: !include_dir_named packages
+# und diese Datei nach /config/packages/ kopieren.
+#
+# ANPASSEN (Suchen & Ersetzen):
+#   timer_list.kueche_voice_pe_timer         → Timer-Liste deiner Voice PE
+#   switch.kueche_voice_pe_timer_ringing     → Schalter „Timer ringing“ deiner Voice PE
+#                                              (Voice-PE-Firmware 26.12.0 oder neuer)
+
+input_text:
+  # Hält die aktiven Timer als JSON. ESPHome liest den Text und rechnet die Restzeit selbst.
+  kuechen_timer_json:
+    name: Küchen-Timer JSON (ESPHome-Spiegel)
+    icon: mdi:timer-sand
+    max: 255
+    initial: '{"timers": []}'
+
+automation:
+  # Teil 2: Timer-Ereignisse → JSON im input_text
+  # Format je Timer: i = Timer-ID, n = Name (max. 14 Zeichen), s = Status,
+  # es = Endzeit als Unix-Zeitstempel, r = Restsekunden bei Pause.
+  # Maximal 2 Timer (255-Zeichen-Grenze des Helfers), aktive haben Vorrang.
+  # Der 5-Minuten-Lauf räumt abgelaufene und beendete Einträge (älter als 10 Min.) weg.
+  - id: kuechen_timer_json_spiegel
+    alias: Küchen-Timer → JSON-Spiegel für ESPHome
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: timer_list.timer_created
+        id: created
+        target: {entity_id: timer_list.kueche_voice_pe_timer}
+      - trigger: timer_list.timer_paused
+        id: paused
+        target: {entity_id: timer_list.kueche_voice_pe_timer}
+      - trigger: timer_list.timer_unpaused
+        id: unpaused
+        target: {entity_id: timer_list.kueche_voice_pe_timer}
+      - trigger: timer_list.timer_time_changed
+        id: time_changed
+        target: {entity_id: timer_list.kueche_voice_pe_timer}
+      - trigger: timer_list.timer_finished
+        id: finished
+        target: {entity_id: timer_list.kueche_voice_pe_timer}
+      - trigger: timer_list.timer_cancelled
+        id: cancelled
+        target: {entity_id: timer_list.kueche_voice_pe_timer}
+      - trigger: time_pattern
+        id: prune_run
+        minutes: /5
+    actions:
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.kuechen_timer_json
+        data:
+          value: >-
+            {%- set raw = states('input_text.kuechen_timer_json') -%}
+            {%- set timers = [] -%}
+            {%- if raw.startswith('{"timers"') and raw.endswith(']}') -%}
+            {%- set timers = (raw | from_json).get('timers', []) -%}
+            {%- endif -%}
+            {%- set now_epoch = now().timestamp() | int -%}
+            {%- set is_timer_event = trigger.id != 'prune_run' -%}
+            {%- set ns = namespace(act=[], fin=[]) -%}
+            {%- if is_timer_event -%}
+            {%- set t = trigger.timer -%}
+            {%- set ends = t.finishes_at or t.ended_at -%}
+            {%- set entry = {'i': t.timer_id, 'n': (t.name | truncate(14, true)) if t.name else 'Timer', 's': t.status, 'es': (as_datetime(ends).timestamp() | int) if ends else none, 'r': t.paused_remaining} -%}
+            {%- if entry.s in ('active', 'paused') -%}
+            {%- set ns.act = ns.act + [entry] -%}
+            {%- else -%}
+            {%- set ns.fin = ns.fin + [entry] -%}
+            {%- endif -%}
+            {%- endif -%}
+            {%- for e in timers -%}
+            {%- if is_timer_event and e.i == entry.i -%}
+            {%- continue -%}
+            {%- endif -%}
+            {%- set keep = true -%}
+            {%- if e.s in ('finished', 'cancelled') -%}
+            {%- if e.es and (now_epoch - e.es) > 600 -%}
+            {%- set keep = false -%}
+            {%- endif -%}
+            {%- elif e.s == 'active' -%}
+            {%- if e.es and e.es < now_epoch -%}
+            {%- set keep = false -%}
+            {%- endif -%}
+            {%- endif -%}
+            {%- if keep -%}
+            {%- if e.s in ('active', 'paused') -%}
+            {%- set ns.act = ns.act + [e] -%}
+            {%- else -%}
+            {%- set ns.fin = ns.fin + [e] -%}
+            {%- endif -%}
+            {%- endif -%}
+            {%- endfor -%}
+            {%- set merged = (ns.act + ns.fin)[:2] -%}
+            {%- set out_json = {'timers': merged} | tojson -%}
+            {%- if out_json | length > 255 -%}
+            {{ {'timers': merged[:1]} | tojson }}
+            {%- else -%}
+            {{ out_json }}
+            {%- endif -%}
+
+  # Teil 4: Alarm nach 5 Sekunden automatisch beenden
+  # Braucht den Schalter „Timer ringing“ (Voice-PE-Firmware 26.12.0 oder neuer, Stand Dez. 2026 Beta-Kanal).
+  - id: kuechen_timer_alarm_aus
+    alias: Voice-PE-Alarm nach 5 Sekunden ausschalten
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: switch.kueche_voice_pe_timer_ringing
+        to: "on"
+        for: {seconds: 5}
+    actions:
+      - action: switch.turn_off
+        target:
+          entity_id: switch.kueche_voice_pe_timer_ringing
