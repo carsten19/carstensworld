@@ -19,7 +19,7 @@ Home Assistant und ESPHome Konfigurationen für meine Smart Home Projekte aus de
 
 ### IKEA SMÅLOM smart machen (XIAO nRF52840)
 - **Hardware:** IKEA SMÅLOM LED-Kerze + Seeed Studio XIAO nRF52840 + BC547B + 2 Widerstände
-- **Video:** folgt
+- **Video:** https://youtu.be/Ndzs7li0S1w
 - **Files:** [`ikea-smalom-kerze-nrf52840/`](ikea-smalom-kerze-nrf52840/)
 - **ESPHome:** 2026.10 kompiliert
 - **Beschreibung:** Batteriebetriebene IKEA-LED-Kerze als Thread-Licht in Home Assistant mit einstellbarem Flackern und Batteriespannung; zusätzlich Zigbee-Beispielkonfiguration. Gemessen 3,37 mA statt 15,1 mA im Original.

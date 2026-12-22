@@ -7,7 +7,7 @@ Die Originalplatine fliegt raus, alles ist fliegend verdrahtet.
 
 ## Video
 
-[Carsten's World auf YouTube](https://www.youtube.com/@carstensworld) – Link folgt mit der Veröffentlichung.
+[IKEA-Kerze smart gemacht: hält 4× länger als das Original](https://youtu.be/Ndzs7li0S1w)
 Grundlagen zu Chip, Software und Thread:
 [Smartes Adventslicht selbst bauen](https://www.youtube.com/watch?v=N8XAjKxaSRA).
 
