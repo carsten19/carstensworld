@@ -1,0 +1,597 @@
+# Seeed Studio reTerminal Sticky – Grundgerüst als Home-Assistant-Fernbedienung
+# LVGL auf E-Paper, Touch, drei Hardwaretasten, Akku, Summer, Deep Sleep
+# Aufwecken per Taste oder Bewegung. Ein Beispiel-Button schaltet ein Licht.
+# Video: https://youtu.be/FPMGMKTFDNI
+#
+# Anpassen: Werte unter substitutions. Weitere Buttons nach dem Muster von btn_light
+# ergänzen (Button im LVGL-Block + homeassistant-Sensor + Aktion im Skript remote_action).
+
+substitutions:
+  name: sticky-remote
+  friendly_name: Sticky Fernbedienung
+  # Beispiel-Button: beliebige Licht-Entität aus Home Assistant
+  light_entity: light.wohnzimmer
+  light_label: Licht
+  # Sekunden ohne Bedienung bis zum Deep Sleep
+  sleep_after: 90s
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+  includes:
+    - <driver/gpio.h>
+  on_boot:
+    - priority: 800
+      then:
+        # Versorgung halten, Mikrofon aus, Laden erlauben
+        - output.turn_on: pwr_hold
+        - output.turn_on: pwr_lock
+        - output.turn_off: mic_enable
+        - output.turn_on: charger_enable
+    - priority: 790
+      then:
+        - lambda: |-
+            // Weckgrund ermitteln. GPIO7 teilen sich IMU-INT1 und der Interrupt des Akku-Chips BQ27220.
+            auto cause = esp_sleep_get_wakeup_cause();
+            if (cause != ESP_SLEEP_WAKEUP_EXT1) { id(wake_reason_str) = (cause == ESP_SLEEP_WAKEUP_UNDEFINED) ? "Einschalten/Reset" : "Sonstiges"; return; }
+            uint64_t st = esp_sleep_get_ext1_wakeup_status();
+            if (st & ((1ULL << 4) | (1ULL << 5) | (1ULL << 6))) { id(wake_reason_str) = "Taste"; return; }
+            uint8_t reg = 0x1B, src = 0;
+            id(sensor_bus).write_readv(0x6A, &reg, 1, &src, 1);
+            if (src & 0x08) { id(wake_reason_str) = "Bewegung"; return; }
+            // Kein Bewegungsereignis: Puls vom Akku-Chip -> sofort weiterschlafen, wenn GPIO7 wieder High ist
+            gpio_set_direction(GPIO_NUM_7, GPIO_MODE_INPUT);
+            gpio_pullup_en(GPIO_NUM_7);
+            delayMicroseconds(200);
+            if (gpio_get_level(GPIO_NUM_7) == 1) {
+              ESP_LOGI("wake", "GPIO7-Puls ohne Bewegung (Akku-Chip), schlafe weiter");
+              id(sleep_control).begin_sleep(true);
+            }
+            id(wake_reason_str) = "GPIO7 ohne Bewegung";
+    - priority: -100
+      then:
+        - lambda: |-
+            // LSM6DS3TR-C: Wake-up-Latch löschen, Interrupt und Sensor im Wachbetrieb aus
+            auto w = [](uint8_t r, uint8_t v) { uint8_t b[2] = {r, v}; id(sensor_bus).write_readv(0x6A, b, 2, nullptr, 0); };
+            uint8_t reg = 0x1B, src = 0;
+            id(sensor_bus).write_readv(0x6A, &reg, 1, &src, 1);
+            w(0x5E, 0x00);  // MD1_CFG: kein INT1
+            w(0x58, 0x00);  // TAP_CFG
+            w(0x10, 0x00);  // CTRL1_XL: Power-down
+            w(0x11, 0x00);  // CTRL2_G: Power-down
+            w(0x12, 0x34);  // CTRL3_C: INT aktiv-low, Open-Drain, IF_INC
+            ESP_LOGI("wake", "Weckgrund: %s", id(wake_reason_str).c_str());
+            id(wake_reason).publish_state(id(wake_reason_str));
+        # Startschutz: kurz warten, damit der Tastendruck zum Aufwecken nichts auslöst
+        - delay: 2s
+        - lambda: id(controls_ready) = true;
+        - script.execute: inactivity
+        - script.execute: light_ui
+        - script.execute: update_ui
+
+esp32:
+  board: esp32-s3-devkitc-1
+  variant: ESP32S3
+  flash_size: 32MB
+  framework:
+    type: esp-idf
+    advanced:
+      # Nötig für OTA mit 32 MB Flash
+      enable_idf_experimental_features: true
+
+psram:
+  mode: octal
+  speed: 80MHz
+
+logger:
+  hardware_uart: UART0
+  level: INFO
+
+api:
+  encryption:
+    key: !secret api_encryption_key
+  on_client_connected:
+    - lambda: id(status_msg) = "Verbunden";
+    - delay: 2s
+    - script.execute: light_ui
+    - script.execute: update_ui
+
+ota:
+  - platform: esphome
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  power_save_mode: none
+
+captive_portal:
+
+spi:
+  clk_pin: GPIO13
+  mosi_pin: GPIO14
+  miso_pin: GPIO12
+
+i2c:
+  - id: sensor_bus
+    scl: GPIO0
+    sda: GPIO1
+    frequency: 400kHz
+  - id: touch_bus
+    scl: GPIO2
+    sda: GPIO3
+    frequency: 100kHz
+
+output:
+  - platform: gpio
+    id: pwr_hold
+    pin: GPIO45
+  - platform: gpio
+    id: pwr_lock
+    pin: GPIO46
+  - platform: gpio
+    id: mic_enable
+    pin: GPIO38
+  - platform: gpio
+    id: charger_enable
+    pin: GPIO39
+  - platform: ledc
+    id: buzzer_pwm
+    pin: GPIO48
+    frequency: 2000Hz
+
+light:
+  - platform: monochromatic
+    id: buzzer
+    name: Summer
+    output: buzzer_pwm
+    restore_mode: ALWAYS_OFF
+    default_transition_length: 0s
+    gamma_correct: 1.0
+
+switch:
+  - platform: gpio
+    id: touch_power
+    pin: GPIO42
+    internal: true
+    restore_mode: ALWAYS_ON
+    setup_priority: 1100
+  # Für OTA-Updates einschalten, sonst schläft das Gerät nach ${sleep_after} ein
+  - platform: template
+    id: stay_awake
+    name: Wach bleiben für Wartung
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    on_turn_off:
+      - script.execute: inactivity
+
+font:
+  - file: gfonts://Roboto
+    id: font_button
+    glyphsets:
+      - GF_Latin_Kernel
+    glyphs: ÄÖÜäöüß°
+    size: 26
+  - file: gfonts://Roboto
+    id: font_info
+    glyphsets:
+      - GF_Latin_Kernel
+    glyphs: ÄÖÜäöüß°
+    size: 26
+  - file:
+      type: web
+      url: https://github.com/Templarian/MaterialDesign-Webfont/raw/v7.4.47/fonts/materialdesignicons-webfont.ttf
+    id: font_icons
+    size: 44
+    glyphs:
+      - "\U000F0335"  # Lampe an
+      - "\U000F0336"  # Lampe aus
+
+globals:
+  - id: wake_reason_str
+    type: std::string
+    restore_value: false
+  - id: controls_ready
+    type: bool
+    initial_value: "false"
+    restore_value: false
+  - id: status_msg
+    type: std::string
+    initial_value: '"Bereit"'
+    restore_value: false
+  - id: render_generation
+    type: uint32_t
+    initial_value: "0"
+    restore_value: false
+  - id: sleep_frame
+    type: uint32_t
+    initial_value: "0"
+    restore_value: false
+  - id: feedback_frame
+    type: uint32_t
+    initial_value: "0"
+    restore_value: false
+
+sensor:
+  # Ladezustand und Spannung direkt aus den Registern des BQ27220
+  - platform: template
+    id: battery_level
+    name: Akku
+    unit_of_measurement: "%"
+    device_class: battery
+    state_class: measurement
+    update_interval: 30s
+    accuracy_decimals: 0
+    on_value:
+      - script.execute: battery_ui
+    lambda: |-
+      uint8_t reg = 44;
+      uint8_t data[2] = {0, 0};
+      if (id(sensor_bus).write_readv(0x55, &reg, 1, data, 2) != esphome::i2c::ERROR_OK) return NAN;
+      return float(uint16_t(data[0]) | (uint16_t(data[1]) << 8));
+  - platform: template
+    id: battery_voltage
+    name: Akkuspannung
+    unit_of_measurement: V
+    device_class: voltage
+    state_class: measurement
+    update_interval: 30s
+    accuracy_decimals: 3
+    lambda: |-
+      uint8_t reg = 8;
+      uint8_t data[2] = {0, 0};
+      if (id(sensor_bus).write_readv(0x55, &reg, 1, data, 2) != esphome::i2c::ERROR_OK) return NAN;
+      return float(uint16_t(data[0]) | (uint16_t(data[1]) << 8)) * 0.001f;
+  - platform: wifi_signal
+    name: WLAN Signal
+    update_interval: 30s
+
+binary_sensor:
+  # Zustand des Beispiel-Lichts aus Home Assistant
+  - platform: homeassistant
+    id: light_state
+    entity_id: ${light_entity}
+    internal: true
+    on_state:
+      - script.execute: light_ui
+  - platform: status
+    name: Verbindung
+  - platform: gpio
+    name: Lädt
+    device_class: battery_charging
+    pin:
+      number: GPIO40
+      mode: INPUT_PULLUP
+      inverted: true
+  # Hardwaretasten (zugleich Weckquellen, daher allow_other_uses)
+  - platform: gpio
+    id: key_up
+    name: Taste Hoch
+    pin:
+      number: GPIO5
+      mode: INPUT_PULLUP
+      inverted: true
+      allow_other_uses: true
+    filters:
+      - delayed_on_off: 30ms
+  - platform: gpio
+    id: key_down
+    name: Taste Runter
+    pin:
+      number: GPIO6
+      mode: INPUT_PULLUP
+      inverted: true
+      allow_other_uses: true
+    filters:
+      - delayed_on_off: 30ms
+  - platform: gpio
+    id: key_ok
+    name: Taste OK
+    pin:
+      number: GPIO4
+      mode: INPUT_PULLUP
+      inverted: true
+      allow_other_uses: true
+    filters:
+      - delayed_on_off: 30ms
+    # Beispiel: OK kurz drücken = gleiche Aktion wie der Touch-Button
+    on_click:
+      - min_length: 30ms
+        max_length: 600ms
+        then:
+          - if:
+              condition:
+                lambda: return id(controls_ready);
+              then:
+                - script.execute:
+                    id: remote_action
+                    key: 0
+
+touchscreen:
+  - platform: gt911
+    id: sticky_touch
+    i2c_id: touch_bus
+    display: screen
+    interrupt_pin: GPIO21
+    reset_pin: GPIO41
+    # Querformat: Touch-Achsen gegenüber dem Display vertauscht
+    transform:
+      swap_xy: true
+
+deep_sleep:
+  id: sleep_control
+  esp32_ext1_wakeup:
+    pins:
+      - number: GPIO4
+        mode: INPUT_PULLUP
+        allow_other_uses: true
+      - number: GPIO5
+        mode: INPUT_PULLUP
+        allow_other_uses: true
+      - number: GPIO6
+        mode: INPUT_PULLUP
+        allow_other_uses: true
+      - number: GPIO7   # IMU-Interrupt (Bewegung)
+        mode: INPUT_PULLUP
+    mode: ANY_LOW
+
+script:
+  # Nach ${sleep_after} ohne Bedienung: Schlafanzeige rendern, Bewegungs-Wake scharf schalten, Deep Sleep
+  - id: inactivity
+    mode: restart
+    then:
+      - delay: ${sleep_after}
+      - wait_until:
+          condition:
+            lambda: return !id(stay_awake).state && !id(key_ok).state && !id(key_up).state && !id(key_down).state;
+      - lambda: id(controls_ready) = false;
+      - wait_until:
+          lambda: return !id(screen).is_updating();
+      - lambda: id(sleep_frame) = id(render_generation);
+      - lvgl.label.update:
+          id: power_status
+          text: "Zzz  Schlaf"
+      # Warten, bis die Schlafanzeige wirklich auf dem E-Paper steht (bleibt stromlos sichtbar)
+      - wait_until:
+          lambda: return id(render_generation) != id(sleep_frame);
+      - wait_until:
+          lambda: return !id(screen).is_updating();
+      - lambda: |-
+          // LSM6DS3TR-C Wake-up bei Bewegung: 12,5 Hz Low-Power, Schwelle ~156 mg, latched, INT1 -> GPIO7 aktiv-low
+          auto w = [](uint8_t r, uint8_t v) { uint8_t b[2] = {r, v}; id(sensor_bus).write_readv(0x6A, b, 2, nullptr, 0); };
+          w(0x12, 0x34);  // CTRL3_C: H_LACTIVE, PP_OD, IF_INC
+          w(0x11, 0x00);  // CTRL2_G: Gyro aus
+          w(0x15, 0x10);  // CTRL6_C: XL High-Performance aus
+          w(0x10, 0x10);  // CTRL1_XL: 12,5 Hz, +-2 g
+          w(0x5C, 0x20);  // WAKE_UP_DUR: Schwelle muss ~160 ms anliegen
+          w(0x5B, 0x05);  // WAKE_UP_THS: 5 x 31,25 mg
+          w(0x58, 0x81);  // TAP_CFG: INTERRUPTS_ENABLE, LIR
+          w(0x5E, 0x20);  // MD1_CFG: INT1_WU
+      - delay: 300ms
+      - lambda: |-
+          uint8_t reg = 0x1B, src = 0;
+          id(sensor_bus).write_readv(0x6A, &reg, 1, &src, 1);  // Einschwing-Ereignis verwerfen
+      - deep_sleep.enter: sleep_control
+
+  # Zentrale Aktion pro Button. Weitere Buttons: neue key-Nummer und eigener if-Zweig.
+  - id: remote_action
+    mode: queued
+    max_runs: 4
+    parameters:
+      key: int
+    then:
+      - if:
+          condition:
+            lambda: return id(controls_ready);
+          then:
+            - script.execute: press_feedback
+            - script.execute: inactivity
+            - if:
+                condition:
+                  api.connected:
+                then:
+                  - if:
+                      condition:
+                        lambda: return key == 0;
+                      then:
+                        - homeassistant.action:
+                            action: light.toggle
+                            data:
+                              entity_id: ${light_entity}
+                        - lambda: id(status_msg) = "Lichtbefehl gesendet";
+                else:
+                  - lambda: id(status_msg) = "Nicht verbunden - bitte erneut drücken";
+            - script.execute: update_ui
+
+  # Symbol und Rahmen folgen dem echten Zustand aus Home Assistant
+  - id: light_ui
+    mode: restart
+    then:
+      - wait_until:
+          lambda: return !id(screen).is_updating();
+      - lvgl.label.update:
+          id: icon_light
+          text: !lambda 'return std::string(id(light_state).has_state() && id(light_state).state ? "\U000F0335" : "\U000F0336");'
+      - lvgl.widget.update:
+          id: btn_light
+          border_width: !lambda 'return id(light_state).has_state() && id(light_state).state ? 6 : 2;'
+
+  - id: beep
+    mode: restart
+    then:
+      - light.turn_on:
+          id: buzzer
+          brightness: 50%
+          transition_length: 0s
+      - delay: 60ms
+      - light.turn_off:
+          id: buzzer
+          transition_length: 0s
+
+  # Gedrückt-Zustand mindestens ein gerendertes Bild + 1,5 s zeigen (E-Paper ist langsam)
+  - id: press_feedback
+    mode: restart
+    then:
+      - script.execute: beep
+      - lambda: id(feedback_frame) = id(render_generation);
+      - lvgl.widget.update:
+          id: btn_light
+          state:
+            checked: true
+      - wait_until:
+          lambda: return id(render_generation) != id(feedback_frame);
+      - delay: 1500ms
+      - wait_until:
+          lambda: return !id(screen).is_updating();
+      - lvgl.widget.update:
+          id: btn_light
+          state:
+            checked: false
+
+  - id: update_ui
+    mode: restart
+    then:
+      - lvgl.label.update:
+          id: status_text
+          text: !lambda 'return id(status_msg).substr(0, 70);'
+      - script.execute: battery_ui
+
+  - id: battery_ui
+    mode: restart
+    then:
+      - lvgl.bar.update:
+          id: battery_bar
+          value: !lambda 'float v = id(battery_level).state; return std::isnan(v) ? 0 : (int) std::max(0.0f, std::min(100.0f, v));'
+      - lvgl.label.update:
+          id: battery_pct
+          text: !lambda |-
+            float v = id(battery_level).state;
+            if (std::isnan(v)) return std::string("-- %");
+            char buf[8];
+            snprintf(buf, sizeof(buf), "%.0f %%", v);
+            return std::string(buf);
+
+button:
+  - platform: restart
+    name: Neustart
+
+text_sensor:
+  - platform: template
+    id: wake_reason
+    name: Weckgrund
+    update_interval: never
+
+display:
+  - platform: epaper_spi
+    id: screen
+    model: seeed-reterminal-sticky
+    update_interval: never
+    auto_clear_enabled: false
+    full_update_every: 10
+
+lvgl:
+  id: remote_ui
+  displays:
+    - screen
+  touchscreens:
+    - sticky_touch
+  buffer_size: 100%
+  update_when_display_idle: true
+  bg_color: 0xFFFFFF
+  default_font: font_info
+  on_draw_end:
+    - lambda: id(render_generation)++;
+  widgets:
+    # Kopfzeile: Wach/Schlaf und Akkuanzeige
+    - label:
+        id: power_status
+        x: 420
+        y: 18
+        width: 170
+        text: "Wach"
+        text_font: montserrat_24
+    - label:
+        id: battery_pct
+        x: 596
+        y: 18
+        width: 96
+        text: "-- %"
+        text_align: RIGHT
+    - bar:
+        id: battery_bar
+        x: 700
+        y: 14
+        width: 64
+        height: 32
+        min_value: 0
+        max_value: 100
+        value: 0
+        bg_color: 0xFFFFFF
+        bg_opa: COVER
+        border_color: 0x000000
+        border_width: 3
+        radius: 5
+        pad_all: 4
+        indicator:
+          bg_color: 0x000000
+          bg_opa: COVER
+          radius: 2
+    - obj:  # Batteriepol
+        x: 764
+        y: 23
+        width: 7
+        height: 14
+        bg_color: 0x000000
+        bg_opa: COVER
+        border_width: 0
+        radius: 2
+    # Beispiel-Button: Licht umschalten mit Zustandsanzeige
+    - button:
+        id: btn_light
+        x: 16
+        y: 70
+        width: 180
+        height: 150
+        bg_color: 0xFFFFFF
+        bg_opa: COVER
+        text_color: 0x000000
+        border_color: 0x000000
+        border_width: 2
+        radius: 8
+        shadow_width: 0
+        pad_all: 4
+        pressed:
+          bg_color: 0x000000
+          text_color: 0xFFFFFF
+        checked:
+          bg_color: 0x000000
+          text_color: 0xFFFFFF
+        layout:
+          type: FLEX
+          flex_flow: COLUMN
+          flex_align_main: CENTER
+          flex_align_cross: CENTER
+          flex_align_track: CENTER
+          pad_row: 6
+        widgets:
+          - label:
+              id: icon_light
+              text: "\U000F0336"
+              text_font: font_icons
+          - label:
+              text: ${light_label}
+              text_font: font_button
+        on_press:
+          - if:
+              condition:
+                lambda: return id(controls_ready);
+              then:
+                - script.execute:
+                    id: remote_action
+                    key: 0
+    # Statuszeile unten
+    - label:
+        id: status_text
+        x: 20
+        y: 438
+        width: 760
+        text: "Bereit"

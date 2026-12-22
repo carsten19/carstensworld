@@ -56,6 +56,13 @@ Home Assistant und ESPHome Konfigurationen für meine Smart Home Projekte aus de
 - **Video:** https://youtu.be/-BWdE85hcqw
 - **Files:** `eink-display/`
 
+### Seeed Studio reTerminal Sticky als Fernbedienung
+- **Hardware:** Seeed Studio reTerminal Sticky (E-Paper mit Touch, ESP32-S3)
+- **Video:** https://youtu.be/FPMGMKTFDNI
+- **Files:** [`seeed-sticky-remote/`](seeed-sticky-remote/)
+- **ESPHome:** 2026.12.1 kompiliert
+- **Beschreibung:** Grundgerüst für eine akkubetriebene Home-Assistant-Fernbedienung mit LVGL-Oberfläche, Hardwaretasten, Akkuanzeige, Summer-Rückmeldung und Deep Sleep mit Aufwecken per Taste oder Bewegung. Ein Beispiel-Button schaltet ein Licht und zeigt dessen Zustand; weitere Buttons nach demselben Muster.
+
 ### Seeed Studio reTerminal E1004 Picture Frame
 - **Hardware:** Seeed Studio reTerminal E1004 (13,3" Sechsfarben-E-Paper)
 - **Video:** https://youtu.be/B2D3pNJRpu8
