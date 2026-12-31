@@ -133,13 +133,13 @@ Stand 31.12.2026 mit Integration v0.10.0: **69 Messwerte und Zustände** sowie *
 | Abluftmenge Lüfterstufe 1 (p40) | m³/h |
 | Abluftmenge Lüfterstufe 2 (p41) | m³/h |
 | Abluftmenge Lüfterstufe 3 (p42) | m³/h |
-| Abluftventilator Drehzahl | Hz (Integration v0.10.0 zeigt „rpm“ an) |
+| Abluftventilator Drehzahl | Hz (vor v0.10.1 fälschlich als „rpm“ angezeigt) |
 | Abluftventilator Leistung | % |
 | Zuluft-Volumenstrom | m³/h |
 | Zuluftmenge Lüfterstufe 1 (p37) | m³/h |
 | Zuluftmenge Lüfterstufe 2 (p38) | m³/h |
 | Zuluftmenge Lüfterstufe 3 (p39) | m³/h |
-| Zuluftventilator Drehzahl | Hz (Integration v0.10.0 zeigt „rpm“ an) |
+| Zuluftventilator Drehzahl | Hz (vor v0.10.1 fälschlich als „rpm“ angezeigt) |
 | Zuluftventilator Leistung | % |
 
 **Temperaturen**
