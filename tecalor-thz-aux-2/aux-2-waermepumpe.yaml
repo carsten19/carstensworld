@@ -1,0 +1,58 @@
+# Home Assistant Connect AUX-2 als RS-232-zu-TCP-Brücke für eine
+# Tecalor THZ 403 SOL (Firmware 4.39) an RS-232 Port 1.
+# Anleitung und Warnhinweise: README.md
+
+substitutions:
+  name: connect-aux-2
+  friendly_name: Home Assistant Connect AUX-2
+  # IPv4-Adresse deines Home Assistant. Nur sie darf sich verbinden.
+  home_assistant_ip: 192.0.2.10
+
+packages:
+  Nabu Casa.Home Assistant Connect AUX-2: github://NabuCasa/aux-2/packages/aux-2.yaml@main
+
+esphome:
+  name: ${name}
+  name_add_mac_suffix: false
+  friendly_name: ${friendly_name}
+
+api:
+  encryption:
+    key: !secret api_encryption_key
+
+# Nur Rückfallebene, die AUX-2 läuft bei mir per Ethernet.
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+# uart_tcp braucht die Schnittstelle für sich allein, deshalb den
+# serial_proxy für Port 1 entfernen. Port 2 bleibt unverändert.
+serial_proxy:
+  - id: !remove rs232_proxy_1
+
+uart:
+  - id: !extend uart_rs232_port_1
+    baud_rate: 115200
+    data_bits: 8
+    parity: NONE
+    stop_bits: 1
+
+uart_tcp:
+  - id: thz_tcp
+    uart_id: uart_rs232_port_1
+    role: server
+    port: 8899
+    allowed_ips:
+      - ${home_assistant_ip}
+
+binary_sensor:
+  - platform: uart_tcp
+    uart_tcp_id: thz_tcp
+    connected:
+      name: Wärmepumpe TCP verbunden
+
+sensor:
+  - platform: uart_tcp
+    uart_tcp_id: thz_tcp
+    disconnects:
+      name: Wärmepumpe TCP Abbrüche

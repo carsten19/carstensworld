@@ -7,6 +7,7 @@ secrets.*.yaml
 !smartes-teelicht-nrf52840/secrets.example.yaml
 !ikea-smalom-kerze-nrf52840/secrets.example.yaml
 !seeed-sticky-remote/secrets.example.yaml
+!tecalor-thz-aux-2/secrets.example.yaml
 
 # Backup files
 *.backup

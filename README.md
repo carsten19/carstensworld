@@ -10,6 +10,13 @@ Home Assistant und ESPHome Konfigurationen für meine Smart Home Projekte aus de
 - **Files:** [`wyoming-mlx-qwen-stt/`](wyoming-mlx-qwen-stt/)
 - **Beschreibung:** Wyoming-STT-Server, der Qwen3-ASR 1.7B über Apples MLX auf dem Grafikchip ausführt. Im Test 82 % richtig erkannte Sprachbefehle bei 0,15 s Wartezeit (Standard-Wyoming-Server: 61 %, 0,39 s). Mit Autostart per launchd.
 
+### Wärmepumpe Tecalor THZ 403 SOL über die AUX-2
+- **Hardware:** Home Assistant Connect AUX-2 + Kabel Mate-N-Lok auf 3,5-mm-Klinke
+- **Video:** https://youtu.be/kJV82OODDFU
+- **Files:** [`tecalor-thz-aux-2/`](tecalor-thz-aux-2/)
+- **ESPHome:** ab 2026.12, mit 2026.12.1 validiert
+- **Beschreibung:** Wärmepumpe lokal über die serielle Serviceschnittstelle (RS-232) in Home Assistant auslesen und steuern. Mit Steckerbelegung, ESPHome-Konfiguration, Fehlersuche und Liste aller Messwerte und Bedienelemente.
+
 ### BLE-Helligkeitssensor mit XIAO nRF52840
 - **Hardware:** Seeed Studio XIAO nRF52840 + OPT3001
 - **Video:** https://youtu.be/a9gEFRlPrB0
